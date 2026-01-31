@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Checkpoint Stock</title>
+
+<!-- jsPDF + autoTable -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+
+<style>
+* { box-sizing: border-box; margin:0; padding:0; }
+
+body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    background-color: #0b1e3a;
+    color: #ffffff;
+    padding: 20px;
+}
+
+.card {
+    background-color: #132f5c;
+    padding: 20px;
+    border-radius: 16px;
+    max-width: 1200px;
+    margin: auto 0 20px auto;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+}
+
+h1 { margin-bottom: 10px; font-size: 2em; text-align: center; }
+h2 { margin-top: 10px; margin-bottom: 20px; font-size: 1.3em; text-align: center; color: #ffffff; }
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 20px;
+    justify-content: center;
+}
+
+input {
+    padding: 10px 15px;
+    border-radius: 8px;
+    border: none;
+    flex: 1;
+    min-width: 200px;
+    font-size: 1em;
+}
+
+input:disabled {
+    background-color: #64748b;
+    color: #ffffff;
+}
+
+button {
+    padding: 10px 18px;
+    border-radius: 10px;
+    border: none;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 1em;
+    transition: transform 0.1s;
+}
+
+button:hover { transform: scale(1.05); }
+button.primary { background-color: #1e40af; color: #ffffff; }
+button.secondary { background-color: #64748b; color: #ffffff; }
+button.danger { background-color: #dc2626; color: #ffffff; }
+
+.hidden { display: none; }
+
+.table-wrapper { overflow-x: auto; border-radius: 12px; }
+
+table {
+    width: 100%;
+    min-width: 800px;
+    border-collapse: collapse;
+    margin-bottom: 20px;
+}
+
+th, td { padding: 12px; text-align: center; }
+th { background-color: #1e40af; color: #ffffff; font-weight: 600; }
+td { background-color: #0f2a4d; border-bottom: 1px solid #1e40af; }
+td[contenteditable] { background-color: #1a3b6f; border-radius: 6px; padding: 8px; }
+
+.low-stock { background-color: #dc2626 !important; color: #ffffff; }
+
+.quantityChange { width:60px; border-radius:6px; padding:3px; border:none; }
+.reasonSelect { padding:3px; border-radius:6px; border:none; }
+.extraInput { width:120px; border-radius:6px; padding:3px; border:none; }
+</style>
+</head>
+
+<body>
+
+<!-- LOOKUP -->
+<div id="lookupPage" class="card">
+    <h1>Checkpoint Stock 🔍</h1>
+    <div class="controls">
+        <input id="engineerNameInput" placeholder="Engineer Name">
+        <button class="primary" onclick="submitEngineerName()">Submit Name</button>
+        <button class="secondary" onclick="clearEngineerName()">Clear Name</button>
+    </div>
+
+    <div id="lookupControls" class="controls">
+        <input id="searchBox" placeholder="Enter part number">
+        <button class="primary" onclick="lookupStock()">Submit</button>
+        <button class="primary" onclick="showAllStock()">All Stock</button>
+        <button class="danger" onclick="showLowStock()">Low Stock</button>
+        <button class="secondary" onclick="exportStockList()">Export Stock (CSV)</button>
+        <button class="secondary" onclick="exportMovements()">Export Movements (CSV)</button>
+        <button class="secondary" onclick="exportStockListPDF()">Export Stock (PDF)</button>
+        <button class="secondary" onclick="exportMovementsPDF()">Export Movements (PDF)</button>
+        <button class="secondary" onclick="exportLowStockPDF()">Export Low Stock (PDF)</button>
+        <button class="danger" onclick="showClearConfirm()">Clear All Movements</button>
+    </div>
+
+    <div id="lookupResult" class="hidden">
+        <pre id="stockDetails"></pre>
+    </div>
+    <div id="confirmClearBox" class="hidden" style="text-align:center; width:100%;">
+    <p style="margin-bottom:8px;">Are you sure?</p>
+    <button class="danger" onclick="confirmClearMovements()">Yes</button>
+    <button class="secondary" onclick="cancelClearMovements()">No</button>
+</div>
+</div>
+
+<!-- STOCK TABLE -->
+<div id="stockPage" class="card">
+    <h1>Checkpoint Stock 📦</h1>
+    <h2 id="engineerHeader"></h2>
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr>
+                    <th>Part</th>
+                    <th>Name</th>
+                    <th>Stock</th>
+                    <th>Min</th>
+                    <th>Max</th>
+                    <th>Update</th>
+                    <th>Delete</th>
+                </tr>
+            </thead>
+            <tbody id="stockBody">
+                <tr>
+                    <td contenteditable>PN001</td>
+                    <td contenteditable>Item A</td>
+                    <td class="current-stock">10</td>
+                    <td contenteditable class="min-level">5</td>
+                    <td contenteditable>20</td>
+                    <td>
+                        <div style="display:flex; gap:5px; align-items:center; justify-content:center;">
+                            <button class="secondary" onclick="adjustInput(this,-1)">-</button>
+                            <input type="number" class="quantityChange" value="0">
+                            <button class="secondary" onclick="adjustInput(this,1)">+</button>
+                            <select class="reasonSelect">
+                                <option value="Delivery">Delivery</option>
+                                <option value="Stock Adjustment">Stock Adjustment</option>
+                                <option value="Used on Call">Used on Call</option>
+                            </select>
+                            <input type="text" class="extraInput" placeholder="Extra Info">
+                            <button class="primary" onclick="applyStockChange(this)">Apply</button>
+                        </div>
+                    </td>
+                    <td><button class="danger" onclick="deleteRow(this)">X</button></td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="controls">
+        <button class="primary" onclick="addLine()">Add Item</button>
+    </div>
+</div>
+
+<script>
+let movements=[];
+let engineerName="";
+
+// ---------------- Engineer Name ----------------
+function submitEngineerName(){
+    const input = document.getElementById("engineerNameInput");
+    engineerName = input.value.trim();
+    if(!engineerName) return;
+    input.disabled = true;
+    document.getElementById("engineerHeader").innerText = `${engineerName}'s Stock`;
+}
+
+function clearEngineerName(){
+    engineerName = "";
+    const input = document.getElementById("engineerNameInput");
+    input.value = "";
+    input.disabled = false;
+    document.getElementById("engineerHeader").innerText = "";
+}
+
+// ---------------- User / Local Storage ----------------
+function getUserKey() {
+    const params = new URLSearchParams(window.location.search);
+    const user = params.get("user") || "default";
+    return `checkpointStock_${user}`;
+}
+
+function saveData() {
+    const data = {
+        stock: Array.from(document.querySelectorAll("#stockBody tr")).map(r => ({
+            part: r.cells[0].innerText,
+            name: r.cells[1].innerText,
+            stock: r.cells[2].innerText,
+            min: r.cells[3].innerText,
+            max: r.cells[4].innerText
+        })),
+        movements
+    };
+    localStorage.setItem(getUserKey(), JSON.stringify(data));
+}
+
+function loadData() {
+    const saved = localStorage.getItem(getUserKey());
+    if(!saved) return;
+    const data = JSON.parse(saved);
+
+    const tbody = document.getElementById("stockBody");
+    tbody.innerHTML = "";
+    data.stock.forEach(item => {
+        const r = document.createElement("tr");
+        r.innerHTML = `
+            <td contenteditable>${item.part}</td>
+            <td contenteditable>${item.name}</td>
+            <td class="current-stock">${item.stock}</td>
+            <td contenteditable class="min-level">${item.min}</td>
+            <td contenteditable>${item.max}</td>
+            <td>
+                <div style="display:flex; gap:5px; align-items:center; justify-content:center;">
+                    <button class="secondary" onclick="adjustInput(this,-1)">-</button>
+                    <input type="number" class="quantityChange" value="0">
+                    <button class="secondary" onclick="adjustInput(this,1)">+</button>
+                    <select class="reasonSelect">
+                        <option value="Delivery">Delivery</option>
+                        <option value="Stock Adjustment">Stock Adjustment</option>
+                        <option value="Used on Call">Used on Call</option>
+                    </select>
+                    <input type="text" class="extraInput" placeholder="Extra Info">
+                    <button class="primary" onclick="applyStockChange(this)">Apply</button>
+                </div>
+            </td>
+            <td><button class="danger" onclick="deleteRow(this)">X</button></td>
+        `;
+        tbody.appendChild(r);
+        checkLow(r);
+    });
+
+    movements = data.movements || [];
+}
+
+// ---------------- Stock Table Functions ----------------
+function adjustInput(btn, delta){
+    const input = btn.parentElement.querySelector(".quantityChange");
+    let val = parseInt(input.value) || 0;
+    val += delta;
+    input.value = val;
+}
+
+function applyStockChange(btn){
+    const row = btn.closest("tr");
+    const quantityInput = row.querySelector(".quantityChange");
+    const reasonSelect = row.querySelector(".reasonSelect");
+    const extraInput = row.querySelector(".extraInput");
+
+    const change = parseInt(quantityInput.value) || 0;
+    if(change === 0) return;
+
+    const reason = reasonSelect.value;
+    const extra = extraInput.value;
+
+    finalizeMovement(row, change, reason, extra);
+}
+
+function finalizeMovement(row, change, reason, extra){
+    const newStockCell = row.querySelector(".current-stock");
+    let newStock = parseInt(newStockCell.innerText) + change;
+    newStockCell.innerText = newStock;
+
+    movements.push([
+        new Date().toLocaleString(),
+        row.cells[0].innerText,
+        row.cells[1].innerText,
+        change,
+        reason,
+        newStock,
+        extra
+    ]);
+
+    row.querySelector(".quantityChange").value = 0;
+    row.querySelector(".extraInput").value = "";
+    checkLow(row);
+    saveData();
+}
+
+function checkLow(row){
+    const stock=+row.querySelector(".current-stock").innerText;
+    const min=+row.querySelector(".min-level").innerText;
+    row.classList.toggle("low-stock",stock<=min);
+}
+
+function addLine(){
+    const r=document.createElement("tr");
+    r.innerHTML=`
+        <td contenteditable>NEW</td>
+        <td contenteditable>New Item</td>
+        <td class="current-stock">0</td>
+        <td contenteditable class="min-level">0</td>
+        <td contenteditable>0</td>
+        <td>
+            <div style="display:flex; gap:5px; align-items:center; justify-content:center;">
+                <button class="secondary" onclick="adjustInput(this,-1)">-</button>
+                <input type="number" class="quantityChange" value="0">
+                <button class="secondary" onclick="adjustInput(this,1)">+</button>
+                <select class="reasonSelect">
+                    <option value="Delivery">Delivery</option>
+                    <option value="Stock Adjustment">Stock Adjustment</option>
+                    <option value="Used on Call">Used on Call</option>
+                </select>
+                <input type="text" class="extraInput" placeholder="Extra Info">
+                <button class="primary" onclick="applyStockChange(this)">Apply</button>
+            </div>
+        </td>
+        <td><button class="danger" onclick="deleteRow(this)">X</button></td>
+    `;
+    document.getElementById("stockBody").appendChild(r);
+    saveData();
+}
+
+function deleteRow(btn){
+    const row = btn.closest("tr");
+    row.remove();
+    saveData();
+}
+
+// ---------------- Filters ----------------
+function showLowStock(){
+    document.querySelectorAll("#stockBody tr").forEach(row=>{
+        const stock=+row.querySelector(".current-stock").innerText;
+        const min=+row.querySelector(".min-level").innerText;
+        const isLow=stock<=min;
+        row.style.display=isLow?"":"none";
+        row.classList.toggle("low-stock",isLow);
+    });
+}
+
+function showAllStock(){
+    document.querySelectorAll("#stockBody tr").forEach(row=>{
+        row.style.display="";
+        checkLow(row);
+    });
+}
+
+// ---------------- CSV / PDF Export ----------------
+function exportCSV(filename, rows){
+    const csv = rows.map(r=>r.map(v=>`"${v}"`).join(",")).join("\n");
+    const blob = new Blob([csv], {type:"text/csv"});
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.click();
+}
+
+function exportMovements(){
+    if(movements.length===0){ alert("No stock movements yet!"); return; }
+    const rows=[];
+    if(engineerName) rows.push([`Engineer: ${engineerName}`], []);
+    rows.push(["Date","Part","Name","Quantity","Reason","New Stock","Extra Info"]);
+    movements.forEach(m=>rows.push(m));
+    exportCSV("stock_movements.csv", rows);
+}
+
+function exportStockList(){
+    const rows=[];
+    if(engineerName) rows.push([`Engineer: ${engineerName}`], []);
+    rows.push(["Part","Name","Stock","Min","Max","Status"]);
+    document.querySelectorAll("#stockBody tr").forEach(r=>{
+        const stock=+r.cells[2].innerText;
+        const min=+r.cells[3].innerText;
+        rows.push([
+            r.cells[0].innerText,
+            r.cells[1].innerText,
+            stock,
+            min,
+            r.cells[4].innerText,
+            stock<=min?"LOW":"OK"
+        ]);
+    });
+    exportCSV("stock_list.csv", rows);
+}
+
+// ---------------- PDF Export ----------------
+function exportStockListPDF() {
+    const doc = new window.jspdf.jsPDF();
+    const rows = [];
+    document.querySelectorAll("#stockBody tr").forEach(r => {
+        const stock = r.cells[2].innerText;
+        const min = r.cells[3].innerText;
+        rows.push([r.cells[0].innerText,r.cells[1].innerText,stock,min,r.cells[4].innerText,(+stock <= +min ? "LOW":"OK")]);
+    });
+    doc.setFontSize(18);
+    doc.text("Checkpoint Stock List", 14, 22);
+    if(engineerName) doc.setFontSize(12).text(`Engineer: ${engineerName}`,14,32);
+    doc.autoTable({
+        head:[["Part","Name","Stock","Min","Max","Status"]],
+        body: rows,
+        startY: engineerName?40:30,
+        theme:'grid',
+        headStyles:{fillColor:[30,64,175],textColor:255},
+        bodyStyles:{fillColor:[15,42,77],textColor:255},
+        alternateRowStyles:{fillColor:[21,59,111]}
+    });
+    doc.save("Checkpoint_Stock_List.pdf");
+}
+
+function exportMovementsPDF() {
+    if(movements.length===0){ alert("No stock movements yet!"); return; }
+    const doc = new window.jspdf.jsPDF();
+    doc.setFontSize(18);
+    doc.text("Checkpoint Stock Movements",14,22);
+    if(engineerName) doc.setFontSize(12).text(`Engineer: ${engineerName}`,14,32);
+    const pdfRows = movements.map(m=>[m[1],m[3],m[4],m[5],m[6]]);
+    doc.autoTable({
+        head:[["Part","Quantity","Reason","New Stock","Extra Info"]],
+        body: pdfRows,
+        startY: engineerName?40:30,
+        theme:'grid',
+        headStyles:{fillColor:[30,64,175],textColor:255},
+        bodyStyles:{fillColor:[15,42,77],textColor:255},
+        alternateRowStyles:{fillColor:[21,59,111]}
+    });
+    doc.save("Checkpoint_Stock_Movements.pdf");
+}
+
+// ---------------- PDF Low Stock ----------------
+function exportLowStockPDF() {
+    const doc = new window.jspdf.jsPDF();
+    const rows = [];
+    document.querySelectorAll("#stockBody tr").forEach(r => {
+        const stock = +r.cells[2].innerText;
+        const min = +r.cells[3].innerText;
+        if(stock <= min){
+            rows.push([r.cells[0].innerText,r.cells[1].innerText,stock,min,r.cells[4].innerText,"LOW"]);
+        }
+    });
+    if(rows.length===0){ alert("No low stock items."); return; }
+    doc.setFontSize(18);
+    doc.text("Low Stock Items",14,22);
+    if(engineerName) doc.setFontSize(12).text(`Engineer: ${engineerName}`,14,32);
+    doc.autoTable({
+        head:[["Part","Name","Stock","Min","Max","Status"]],
+        body: rows,
+        startY: engineerName?40:30,
+        theme:'grid',
+        headStyles:{fillColor:[30,64,175],textColor:255},
+        bodyStyles:{fillColor:[15,42,77],textColor:255},
+        alternateRowStyles:{fillColor:[21,59,111]}
+    });
+    doc.save("Checkpoint_Low_Stock.pdf");
+}
+
+// ---------------- Lookup Part Number ----------------
+function lookupStock() {
+    const partNumber = document.getElementById("searchBox").value.trim().toUpperCase();
+    const resultBox = document.getElementById("lookupResult");
+    const stockDetails = document.getElementById("stockDetails");
+    if (!partNumber) {
+        stockDetails.innerText = "Please enter a part number.";
+        resultBox.classList.remove("hidden");
+        return;
+    }
+
+    const row = Array.from(document.querySelectorAll("#stockBody tr")).find(r => r.cells[0].innerText.trim().toUpperCase() === partNumber);
+    if (!row) {
+        stockDetails.innerText = `Part number ${partNumber} not found.`;
+        resultBox.classList.remove("hidden");
+        return;
+    }
+
+    const part = row.cells[0].innerText;
+    const name = row.cells[1].innerText;
+    const stock = row.cells[2].innerText;
+    const min = row.cells[3].innerText;
+    const max = row.cells[4].innerText;
+
+    stockDetails.innerText = `Part: ${part}\nName: ${name}\nStock: ${stock}\nMin: ${min}\nMax: ${max}`;
+    resultBox.classList.remove("hidden");
+}
+    function showClearConfirm() {
+    document.getElementById("confirmClearBox").classList.remove("hidden");
+}
+
+function cancelClearMovements() {
+    document.getElementById("confirmClearBox").classList.add("hidden");
+}
+
+function confirmClearMovements() {
+    movements = [];
+    saveData();
+    document.getElementById("confirmClearBox").classList.add("hidden");
+    alert("All stock movements have been cleared.");
+}
+
+// ---------------- Load ----------------
+    window.onload = loadData;
+</script>
+</body>
+</html>
